@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- `Applications()` high-level handle: `GetByName(ctx, name)` finds an application by exact name
+  (the server's `name` filter is a substring match; the SDK compares for equality) and returns
+  `(nil, nil)` when none matches. `Projects(ctx, app)` resolves the application's projects as
+  `ProjectRepoConfig` values, in the application's order, each with its primary branch
+  (`MainBranch()`). Integrations that work per application no longer hand-build the lookup.
 - `Scans().LatestCompleted(ctx, projectID, branch)` returns the most recent `Completed` scan of a
   project, optionally for one branch, using a single request
   (`GET /api/scans?project-id=...&statuses=Completed&sort=-created_at&limit=1`). It returns
