@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.13.0 (2026-12-21)
+
 ### Changed
 - **Behaviour change** `models.ScanResultData` now decodes its `any` fields (`QueryID`,
   `RecommendedVersion`) with `json.Number`: numeric wire values become `json.Number` instead of
