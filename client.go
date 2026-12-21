@@ -30,6 +30,7 @@ import (
 	wfclients "github.com/cx-andrew-gehring/cxone-sdk-golang/workflows/clients"
 	wfgroups "github.com/cx-andrew-gehring/cxone-sdk-golang/workflows/groups"
 	wfmigration "github.com/cx-andrew-gehring/cxone-sdk-golang/workflows/migration"
+	wfpolicies "github.com/cx-andrew-gehring/cxone-sdk-golang/workflows/policies"
 	wfpresets "github.com/cx-andrew-gehring/cxone-sdk-golang/workflows/presets"
 	wfprojects "github.com/cx-andrew-gehring/cxone-sdk-golang/workflows/projects"
 	wfreports "github.com/cx-andrew-gehring/cxone-sdk-golang/workflows/reports"
@@ -570,6 +571,29 @@ func (c *Client) Presets() *wfpresets.PresetReader {
 	return wfpresets.NewReader(&wfpresets.Backend{Executor: c.executor, BaseURL: c.rootURL()})
 }
 
+// Policies returns the high-level policy workflow handle:
+//
+//	res, err := client.Policies().Evaluate(ctx, scanID)
+//	if err == nil && res.BreakBuild { /* gate */ }
+func (c *Client) Policies() *PoliciesHandle {
+	return &PoliciesHandle{
+		backend: &wfpolicies.Backend{Executor: c.executor, BaseURL: c.rootURL()},
+	}
+}
+
+// PoliciesHandle wraps the policies workflow with method-style ergonomics.
+//
+// Constructed by [Client.Policies]; do not instantiate directly.
+type PoliciesHandle struct {
+	backend *wfpolicies.Backend
+}
+
+// Evaluate returns the policy evaluation result (including the BreakBuild
+// verdict) for scanID. A scan with no policies yields BreakBuild == false.
+func (h *PoliciesHandle) Evaluate(ctx context.Context, scanID string) (*models.PolicyResponseModel, error) {
+	return wfpolicies.Evaluate(ctx, h.backend, scanID)
+}
+
 // Reports returns the high-level reports workflow handle. Used to start
 // JSON or PDF report generation:
 //
@@ -605,6 +629,14 @@ func (h *ProjectsHandle) Wrap(project *models.ProjectResponseModel) (*wfprojects
 // template. See [wfprojects.GetOrCreateByName].
 func (h *ProjectsHandle) GetOrCreateByName(ctx context.Context, template *models.Project) (*wfprojects.ProjectRepoConfig, error) {
 	return wfprojects.GetOrCreateByName(ctx, h.backend, template)
+}
+
+// GetOrCreateForRepo finds or creates the project called name for a
+// repository, setting repo URL, origin, tags and groups (group IDs), and
+// updating RepoURL/tags on an existing project. See
+// [wfprojects.GetOrCreateForRepo].
+func (h *ProjectsHandle) GetOrCreateForRepo(ctx context.Context, name string, opts wfprojects.CreateOpts) (*wfprojects.ProjectRepoConfig, error) {
+	return wfprojects.GetOrCreateForRepo(ctx, h.backend, name, opts)
 }
 
 // GetOrCreateInApplicationByName finds or creates a project and ensures it
@@ -696,35 +728,19 @@ func (h *ScansHandle) ListForProject(ctx context.Context, projectID string) ([]*
 	return out, nil
 }
 
-// LatestCompleted returns the most recent scan of the project whose status is
-// Completed (GET /api/scans?project-id=...&statuses=Completed&sort=-created_at,
-// one item fetched). Pass a branch to restrict to that branch; an empty branch
-// matches any branch.
-//
-// It returns (nil, nil) when the project has no completed scan, so callers
-// distinguish "none yet" from a failure without parsing an error. Partial and
-// still-running scans are never returned.
-func (h *ScansHandle) LatestCompleted(ctx context.Context, projectID, branch string) (*wfscans.ScanInspector, error) {
-	if projectID == "" {
-		return nil, &ConfigurationError{Field: "projectID", Reason: "is required"}
+// Cancel asks the platform to stop a scan (PATCH /api/scans/{id}
+// {"status":"Canceled"}). It is idempotent: an unknown scan (404) or one that
+// has already finished (409) counts as success.
+func (h *ScansHandle) Cancel(ctx context.Context, scanID string) error {
+	if scanID == "" {
+		return &ConfigurationError{Field: "scanID", Reason: "is required"}
 	}
-	q := url.Values{
-		"project-id": {projectID},
-		"statuses":   {models.ScanCompleted},
-		"sort":       {"-created_at"},
+	err := scansep.Cancel(ctx, h.backend.Executor, h.backend.BaseURL, scanID)
+	var re *ResponseError
+	if errors.As(err, &re) && (re.StatusCode == http.StatusNotFound || re.StatusCode == http.StatusConflict) {
+		return nil
 	}
-	if branch != "" {
-		q.Set("branch", branch)
-	}
-	it := scansep.Iter(h.backend.Executor, h.backend.BaseURL, q, pagination.Config{PageSize: 1})
-	scan, ok, err := it.Next(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		return nil, nil
-	}
-	return wfscans.FromScanModel(h.backend, &scan)
+	return err
 }
 
 // NewScan returns a fluent builder for starting a new scan against the
@@ -739,6 +755,19 @@ func (h *ScansHandle) NewScan(repo *wfprojects.ProjectRepoConfig) *wfscans.Invok
 // [wfscans.Backend.Compare] for option details.
 func (h *ScansHandle) Compare(ctx context.Context, oldScanID, newScanID string, opts ...wfscans.CompareOption) (*models.ScanComparison, error) {
 	return h.backend.Compare(ctx, oldScanID, newScanID, opts...)
+}
+
+// LatestCompleted returns the newest Completed scan of the project on the
+// branch, or (nil, nil) when none exists. See [wfscans.LatestCompleted].
+func (h *ScansHandle) LatestCompleted(ctx context.Context, projectID, branch string) (*models.ScanResponseModel, error) {
+	return wfscans.LatestCompleted(ctx, h.backend, projectID, branch)
+}
+
+// NewFindings returns the findings new in newScanID relative to oldScanID,
+// capped to perEngineCap per engine with Truncated set when capped. See
+// [wfscans.NewFindings].
+func (h *ScansHandle) NewFindings(ctx context.Context, oldScanID, newScanID string, perEngineCap int, opts ...wfscans.CompareOption) (*models.ScanComparison, error) {
+	return wfscans.NewFindings(ctx, h.backend, oldScanID, newScanID, perEngineCap, opts...)
 }
 
 // Results returns the high-level results workflow handle. Use it to walk
