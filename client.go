@@ -636,6 +636,37 @@ func (h *ScansHandle) ListForProject(ctx context.Context, projectID string) ([]*
 	return out, nil
 }
 
+// LatestCompleted returns the most recent scan of the project whose status is
+// Completed (GET /api/scans?project-id=...&statuses=Completed&sort=-created_at,
+// one item fetched). Pass a branch to restrict to that branch; an empty branch
+// matches any branch.
+//
+// It returns (nil, nil) when the project has no completed scan, so callers
+// distinguish "none yet" from a failure without parsing an error. Partial and
+// still-running scans are never returned.
+func (h *ScansHandle) LatestCompleted(ctx context.Context, projectID, branch string) (*wfscans.ScanInspector, error) {
+	if projectID == "" {
+		return nil, &ConfigurationError{Field: "projectID", Reason: "is required"}
+	}
+	q := url.Values{
+		"project-id": {projectID},
+		"statuses":   {models.ScanCompleted},
+		"sort":       {"-created_at"},
+	}
+	if branch != "" {
+		q.Set("branch", branch)
+	}
+	it := scansep.Iter(h.backend.Executor, h.backend.BaseURL, q, pagination.Config{PageSize: 1})
+	scan, ok, err := it.Next(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, nil
+	}
+	return wfscans.FromScanModel(h.backend, &scan)
+}
+
 // NewScan returns a fluent builder for starting a new scan against the
 // supplied project. The builder is bound to the client's HTTP client so
 // upload-mode scans can use the shared connection pool.

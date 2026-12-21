@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `Scans().LatestCompleted(ctx, projectID, branch)` returns the most recent `Completed` scan of a
+  project, optionally for one branch, using a single request
+  (`GET /api/scans?project-id=...&statuses=Completed&sort=-created_at&limit=1`). It returns
+  `(nil, nil)` when the project has no completed scan. Integrations that ingest the latest results
+  no longer page through every scan with `ListForProject` or hand-build the query.
+
 ## v0.12.1 (2026-10-27)
 
 ### Fixed

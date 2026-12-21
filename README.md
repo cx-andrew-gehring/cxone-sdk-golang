@@ -260,6 +260,19 @@ repo, _ := client.Projects().GetOrCreateByName(ctx, &models.Project{Name: "my-pr
 repo, app, _ := client.Projects().GetOrCreateInApplicationByName(ctx, "my-project", "my-app")
 ```
 
+### Latest completed scan
+
+```go
+insp, err := client.Scans().LatestCompleted(ctx, projectID, "main") // "" matches any branch
+if err != nil {
+    return err
+}
+if insp == nil {
+    return nil // the project has no completed scan yet
+}
+results, _ := client.Results().ListAll(ctx, insp.ID(), nil)
+```
+
 ### Scan Comparison
 
 Diff two scans into typed new/resolved/recurrent buckets by severity. The
