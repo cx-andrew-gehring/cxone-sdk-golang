@@ -48,6 +48,11 @@
   `*cxerrors.ConfigurationError`) and `WithSourceOrigin(origin)` sets the
   request `sourceOrigin`. `models.SastConfig.BaseBranch` and
   `models.Scan.SourceOrigin` added.
+- `Applications()` high-level handle: `GetByName(ctx, name)` finds an application by exact name
+  (the server's `name` filter is a substring match; the SDK compares for equality) and returns
+  `(nil, nil)` when none matches. `Projects(ctx, app)` resolves the application's projects as
+  `ProjectRepoConfig` values, in the application's order, each with its primary branch
+  (`MainBranch()`). Integrations that work per application no longer hand-build the lookup.
 
 ## v0.12.1 (2026-10-27)
 

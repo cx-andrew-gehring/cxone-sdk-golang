@@ -15,6 +15,7 @@ import (
 	"github.com/cx-andrew-gehring/cxone-sdk-golang/advanced"
 	"github.com/cx-andrew-gehring/cxone-sdk-golang/auth"
 	"github.com/cx-andrew-gehring/cxone-sdk-golang/cxerrors"
+	appsep "github.com/cx-andrew-gehring/cxone-sdk-golang/internal/endpoints/applications"
 	projectsep "github.com/cx-andrew-gehring/cxone-sdk-golang/internal/endpoints/projects"
 	scansep "github.com/cx-andrew-gehring/cxone-sdk-golang/internal/endpoints/scans"
 	riskseps "github.com/cx-andrew-gehring/cxone-sdk-golang/internal/endpoints/risks"
@@ -502,6 +503,65 @@ func (c *Client) Scans() *ScansHandle {
 		client:  c,
 		backend: &wfscans.Backend{Executor: c.executor, BaseURL: c.rootURL()},
 	}
+}
+
+// Applications returns the high-level applications handle. An application
+// groups projects; use it to find one by name and to resolve its projects:
+//
+//	app, err := client.Applications().GetByName(ctx, "payments")
+//	repos, err := client.Applications().Projects(ctx, app)
+//
+// For raw CRUD, use [Client.Advanced].Applications().
+func (c *Client) Applications() *ApplicationsHandle {
+	return &ApplicationsHandle{
+		client:  c,
+		backend: &wfprojects.Backend{Executor: c.executor, BaseURL: c.rootURL()},
+	}
+}
+
+// ApplicationsHandle wraps application lookups with method-style ergonomics.
+type ApplicationsHandle struct {
+	client  *Client
+	backend *wfprojects.Backend
+}
+
+// GetByName returns the application whose name equals name exactly
+// (GET /api/applications?name=...; the server filter is a substring match, so
+// the SDK compares for equality). It returns (nil, nil) when none matches.
+func (h *ApplicationsHandle) GetByName(ctx context.Context, name string) (*models.Application, error) {
+	if name == "" {
+		return nil, &ConfigurationError{Field: "name", Reason: "is required"}
+	}
+	it := appsep.Iter(h.backend.Executor, h.backend.BaseURL, url.Values{"name": {name}}, pagination.Config{})
+	for app, err := range it.All(ctx) {
+		if err != nil {
+			return nil, err
+		}
+		if app.Name == name {
+			a := app
+			return &a, nil
+		}
+	}
+	return nil, nil
+}
+
+// Projects resolves every project of the application, in the order the
+// application lists them. Each project carries its primary branch
+// ([wfprojects.ProjectRepoConfig.MainBranch]). It makes one request per
+// project and fails on the first project that cannot be loaded.
+func (h *ApplicationsHandle) Projects(ctx context.Context, app *models.Application) ([]*wfprojects.ProjectRepoConfig, error) {
+	if app == nil {
+		return nil, &ConfigurationError{Field: "app", Reason: "is required"}
+	}
+	out := make([]*wfprojects.ProjectRepoConfig, 0, len(app.ProjectIDs))
+	for _, id := range app.ProjectIDs {
+		p, err := wfprojects.FromProjectID(ctx, h.backend, id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, nil
 }
 
 // Presets returns the high-level preset/query catalog reader. The returned
